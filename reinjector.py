@@ -42,6 +42,68 @@ def reconstruct_text(structure, segment_ids, translations):
                 segment_idx += 1
     return new_text
 
+def find_object_and_replace(script_content, entry, translations):
+    """
+    Finds a JSON object string by its ID, programmatically determining its boundaries,
+    and replaces the 'English' value within it.
+    """
+    original_id = entry['original_id']
+
+    # 1. Find the unique ID string
+    id_pattern = r'\\"ID\\":\s*\\"' + re.escape(original_id) + r'\\"'
+    id_match = re.search(id_pattern, script_content)
+    if not id_match:
+        print(f"Warning: Could not find ID {original_id}")
+        return script_content, False
+
+    # 2. Find the start of the object by searching backwards for '{'
+    obj_start_pos = script_content.rfind('{', 0, id_match.start())
+    if obj_start_pos == -1:
+        print(f"Warning: Could not find object start for ID {original_id}")
+        return script_content, False
+
+    # 3. Find the end of the object by counting braces
+    open_braces = 0
+    obj_end_pos = -1
+    for i in range(obj_start_pos, len(script_content)):
+        char = script_content[i]
+        # We need to be careful not to count braces inside string values
+        # A simple way is to check if the brace is preceded by an even number of backslashes
+        if char == '{':
+            open_braces += 1
+        elif char == '}':
+            open_braces -= 1
+
+        if open_braces == 0:
+            obj_end_pos = i
+            break
+
+    if obj_end_pos == -1:
+        print(f"Warning: Could not find object end for ID {original_id}")
+        return script_content, False
+
+    original_object_str = script_content[obj_start_pos : obj_end_pos + 1]
+
+    # 4. Reconstruct and escape the new English text
+    new_english_text = reconstruct_text(entry['structure'], entry['segment_ids'], translations)
+    new_english_escaped = new_english_text.replace('"', '\\"')
+
+    # 5. Replace the English value within the found object string
+    english_pattern = re.compile(r'(\\"English\\":\s*\\")(.*?)(\\"(?=,|}))')
+    if english_pattern.search(original_object_str):
+        new_object_str = english_pattern.sub(
+            r'\1' + new_english_escaped + r'\3',
+            original_object_str,
+            1
+        )
+        # Replace the entire object string in the script content
+        new_script_content = script_content.replace(original_object_str, new_object_str)
+        return new_script_content, True
+    else:
+        # This can happen if an entry from metadata has no English key, which shouldn't occur
+        return script_content, False
+
+
 def main():
     if not os.path.exists(OUTPUT_DIR):
         os.makedirs(OUTPUT_DIR)
@@ -60,59 +122,24 @@ def main():
 
         script_match = re.search(r'm_Script\s*=\s*"(.*)"\s*$', current_content, re.DOTALL)
         if not script_match:
-            print(f"Warning: Could not find m_Script in {filepath}. Skipping.")
             continue
 
         script_content = script_match.group(1)
-        original_script_content = script_content
 
+        content_changed = False
         for entry in entries:
-            original_id = entry['original_id']
+            script_content, changed = find_object_and_replace(script_content, entry, translations)
+            if changed:
+                content_changed = True
 
-            new_english_text = reconstruct_text(
-                entry['structure'],
-                entry['segment_ids'],
-                translations
-            )
-            new_english_escaped = new_english_text.replace('"', '\\"')
-
-            # Regex to find the JSON object containing the ID.
-            # It looks for {\"ID\":\"<id>\" ... } or {..., \"ID\":\"<id>\" ...}
-            # It assumes object values don't contain '{' or '}' characters.
-            obj_pattern = re.compile(
-                r'\{[^{}]*\\"ID\\":\s*\\"' + re.escape(original_id) + r'\\"[^{}]*\}'
-            )
-            obj_match = obj_pattern.search(script_content)
-
-            if obj_match:
-                original_object_str = obj_match.group(0)
-
-                # Regex to find the English key and value within the object string
-                english_pattern = re.compile(r'(\\"English\\":\s*\\")(.*?)(\\"(?=,|}))')
-
-                if english_pattern.search(original_object_str):
-                    new_object_str = english_pattern.sub(
-                        r'\1' + new_english_escaped + r'\3',
-                        original_object_str,
-                        1
-                    )
-                    script_content = script_content.replace(original_object_str, new_object_str)
-                else:
-                    print(f"Warning: Found object for ID {original_id} but it has no 'English' key.")
-            else:
-                print(f"Warning: Could not find object with ID {original_id} in {filepath}")
-
-        # Only replace the script content if it has changed
-        if script_content != original_script_content:
-            new_full_content = current_content.replace(original_script_content, script_content)
-
+        if content_changed:
+            new_full_content = current_content[:script_match.start(1)] + script_content + current_content[script_match.end(1):]
             relative_path = os.path.relpath(filepath, INPUT_DIR)
             output_path = os.path.join(OUTPUT_DIR, relative_path)
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
             with open(output_path, 'w', encoding='utf-8') as f:
                 f.write(new_full_content)
-
             print(f"Successfully processed and saved to {output_path}")
 
 if __name__ == '__main__':

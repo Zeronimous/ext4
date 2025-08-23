@@ -1,0 +1,54 @@
+{
+    "1": {
+        "file": "ingles/sample3.txt",
+        "original_id": "achievements_des_1",
+        "structure": [
+            {
+                "type": "text"
+            },
+            {
+                "type": "placeholder",
+                "value": "{p1}"
+            },
+            {
+                "type": "text"
+            },
+            {
+                "type": "placeholder",
+                "value": "{p2}"
+            },
+            {
+                "type": "text"
+            }
+        ],
+        "segment_ids": [
+            "1_1",
+            "1_2",
+            "1_3"
+        ]
+    },
+    "2": {
+        "file": "ingles/sample3.txt",
+        "original_id": "achievements_des_2",
+        "structure": [
+            {
+                "type": "text"
+            }
+        ],
+        "segment_ids": [
+            "2"
+        ]
+    },
+    "3": {
+        "file": "ingles/sample3.txt",
+        "original_id": "achievements_des_3",
+        "structure": [
+            {
+                "type": "text"
+            }
+        ],
+        "segment_ids": [
+            "3"
+        ]
+    }
+}
